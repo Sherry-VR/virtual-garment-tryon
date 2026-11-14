@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#183d39">
+  <title>穿上記憶｜衣服試穿體驗</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <div class="eyebrow">展覽互動體驗</div>
+      <h1>穿上記憶</h1>
+      <p>拍下照片，看看自己穿上這件衣服的模樣。</p>
+    </header>
+
+    <section class="workspace" aria-label="衣服試穿操作區">
+      <div class="preview-wrap">
+        <canvas id="preview" aria-label="試穿照片預覽"></canvas>
+        <div id="empty" class="empty-state">
+          <div class="camera-icon" aria-hidden="true">＋</div>
+          <strong>先拍照或選擇一張照片</strong>
+          <span>建議正面站立、肩膀完整入鏡</span>
+        </div>
+        <div id="busy" class="busy" hidden>正在辨識肩膀位置…</div>
+      </div>
+
+      <div class="controls">
+        <label class="primary-button" for="photo">拍照／選擇照片</label>
+        <input id="photo" type="file" accept="image/*" capture="user">
+
+        <button id="align" class="secondary-button" type="button" disabled>自動對齊衣服</button>
+        <p id="status" class="status" aria-live="polite">照片只在這台手機的瀏覽器中處理，不會上傳。</p>
+
+        <details class="adjustments" open>
+          <summary>微調衣服位置</summary>
+          <label>衣服大小 <output id="scaleValue">2.7</output>
+            <input id="scale" type="range" min="2.0" max="3.8" step="0.05" value="2.7" disabled>
+          </label>
+          <label>左右位置 <output id="xValue">0</output>
+            <input id="offsetX" type="range" min="-20" max="20" step="1" value="0" disabled>
+          </label>
+          <label>上下位置 <output id="yValue">0</output>
+            <input id="offsetY" type="range" min="-18" max="18" step="1" value="0" disabled>
+          </label>
+        </details>
+
+        <button id="download" class="download-button" type="button" disabled>下載試穿照片</button>
+        <p class="privacy">請確認照片中的人物同意使用。離開頁面後，照片不會保留在本體驗中。</p>
+      </div>
+    </section>
+
+    <footer>建議拍攝上半身正面照；手臂稍微離開身體，衣服圖案會更清楚。</footer>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
