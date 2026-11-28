@@ -23,15 +23,13 @@
           <strong>先拍照或選擇一張照片</strong>
           <span>建議正面站立、肩膀完整入鏡</span>
         </div>
-        <div id="busy" class="busy" hidden>正在辨識肩膀位置…</div>
       </div>
 
       <div class="controls">
         <label class="primary-button" for="photo">拍照／選擇照片</label>
         <input id="photo" type="file" accept="image/*" capture="user">
 
-        <button id="align" class="secondary-button" type="button" disabled>自動對齊衣服</button>
-        <p id="status" class="status" aria-live="polite">照片只在這台手機的瀏覽器中處理，不會上傳。</p>
+        <p id="status" class="status" aria-live="polite">照片只在這台手機的瀏覽器中處理，不會上傳。可請朋友用後鏡頭協助拍攝。</p>
 
         <details class="adjustments" open>
           <summary>微調衣服位置</summary>
@@ -39,19 +37,20 @@
             <input id="scale" type="range" min="2.0" max="3.8" step="0.05" value="2.7" disabled>
           </label>
           <label>左右位置 <output id="xValue">0</output>
-            <input id="offsetX" type="range" min="-20" max="20" step="1" value="0" disabled>
+            <input id="offsetX" type="range" min="-40" max="40" step="1" value="0" disabled>
           </label>
           <label>上下位置 <output id="yValue">0</output>
-            <input id="offsetY" type="range" min="-18" max="18" step="1" value="0" disabled>
+            <input id="offsetY" type="range" min="-40" max="40" step="1" value="0" disabled>
           </label>
         </details>
 
+        <button id="reset" class="secondary-button" type="button" disabled>重設衣服位置</button>
         <button id="download" class="download-button" type="button" disabled>下載試穿照片</button>
         <p class="privacy">請確認照片中的人物同意使用。離開頁面後，照片不會保留在本體驗中。</p>
       </div>
     </section>
 
-    <footer>建議拍攝上半身正面照；手臂稍微離開身體，衣服圖案會更清楚。</footer>
+    <footer>建議請朋友以後鏡頭拍攝正面上半身；手臂稍微離開身體，衣服圖案會更清楚。預覽中可直接拖曳衣服。</footer>
   </main>
   <script type="module" src="app.js"></script>
 </body>

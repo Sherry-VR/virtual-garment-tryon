@@ -41,7 +41,7 @@ h1 { color: var(--ink); font-size: clamp(30px, 6vw, 48px); line-height: 1.15; ma
   border-radius: 14px;
   background: #e6e8e2;
 }
-canvas { display: block; width: 100%; height: auto; max-height: 74vh; object-fit: contain; }
+canvas { display: block; width: 100%; height: auto; max-height: 74vh; object-fit: contain; cursor: grab; touch-action: none; }
 .empty-state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; color: #697772; text-align: center; padding: 24px; }
 .empty-state[hidden] { display: none; }
 .empty-state strong { font-size: 16px; color: var(--ink); }
