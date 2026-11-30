@@ -352,26 +352,49 @@ function renderLoop() {
 
 async function createPoseLandmarker() {
   const visionVersion = '0.10.22';
-  const vision = await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${visionVersion}/vision_bundle.mjs`);
-  const files = await vision.FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${visionVersion}/wasm`);
-  const options = {
-    baseOptions: {
-      modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
-      delegate: 'GPU'
-    },
-    runningMode: 'VIDEO',
-    numPoses: 1,
-    minPoseDetectionConfidence: 0.5,
-    minPosePresenceConfidence: 0.5,
-    minTrackingConfidence: 0.5
-  };
-  try {
-    return await vision.PoseLandmarker.createFromOptions(files, options);
-  } catch (gpuError) {
-    console.info('GPU pose delegate unavailable; retrying with CPU.', gpuError);
-    options.baseOptions.delegate = 'CPU';
-    return await vision.PoseLandmarker.createFromOptions(files, options);
+  const cdnBases = [
+    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision',
+    'https://unpkg.com/@mediapipe/tasks-vision',
+    'https://fastly.jsdelivr.net/npm/@mediapipe/tasks-vision'
+  ];
+  const failures = [];
+
+  for (const cdnBase of cdnBases) {
+    const packageUrl = `${cdnBase}@${visionVersion}`;
+    try {
+      // Each CDN's JS bundle and WASM files must come from that same CDN.
+      const vision = await import(`${packageUrl}/vision_bundle.mjs`);
+      const files = await vision.FilesetResolver.forVisionTasks(`${packageUrl}/wasm`);
+      const options = {
+        baseOptions: {
+          modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+          delegate: 'GPU'
+        },
+        runningMode: 'VIDEO',
+        numPoses: 1,
+        minPoseDetectionConfidence: 0.5,
+        minPosePresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5
+      };
+      try {
+        const tracker = await vision.PoseLandmarker.createFromOptions(files, options);
+        console.info('MediaPipe loaded from:', cdnBase);
+        return tracker;
+      } catch (gpuError) {
+        console.info('GPU pose delegate unavailable; retrying with CPU.', gpuError);
+        options.baseOptions.delegate = 'CPU';
+        const tracker = await vision.PoseLandmarker.createFromOptions(files, options);
+        console.info('MediaPipe loaded from:', cdnBase, 'using CPU.');
+        return tracker;
+      }
+    } catch (error) {
+      failures.push(`${cdnBase}: ${error?.message || error}`);
+      console.warn('MediaPipe CDN failed; trying the next source.', cdnBase, error);
+    }
   }
+
+  const detail = failures[failures.length - 1] || '未知載入錯誤';
+  throw new Error(`MediaPipe 主要與備援 CDN 均無法載入。請確認網路未封鎖 CDN；最後錯誤：${detail}`);
 }
 
 async function stopCamera() {
