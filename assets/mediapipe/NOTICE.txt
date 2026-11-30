@@ -1,0 +1,8 @@
+MediaPipe Tasks Vision Web package: 0.10.21
+Source: https://www.npmjs.com/package/@mediapipe/tasks-vision
+License: Apache License 2.0 (see LICENSE.txt)
+
+Pose Landmarker Lite model bundle: pose_landmarker_lite.task
+Source: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+Model documentation and card: https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker
+License: Apache License 2.0

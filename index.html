@@ -64,20 +64,20 @@
         <button id="capture" class="capture-button" type="button" disabled>拍下試穿照片</button>
         <button id="retake" class="secondary-button" type="button" hidden>重新拍攝</button>
         <button id="download" class="download-button" type="button" disabled>下載照片</button>
-        <p class="privacy">相機畫面與人體追蹤在此裝置的瀏覽器內處理，不會上傳照片。首次開啟會從網路載入必要的 3D 與追蹤程式。</p>
+        <p class="privacy">相機畫面與人體追蹤在此裝置的瀏覽器內處理，不會上傳照片。追蹤程式與模型由本網站提供；首次開啟仍需網路載入 Three.js 與 3D 衣服。</p>
       </div>
     </section>
 
     <footer>建議由朋友使用後鏡頭拍攝。請穿著合身上衣、面向鏡頭，並讓手臂稍微離開身體；辨識到肩膀後，3D 衣服會依身形與手臂位置調整。</footer>
   </main>
   <script>
-    // 若外部模組載入失敗，顯示可辨識的訊息，避免停留在永久載入狀態。
+    // 若頁面模組載入失敗，顯示可辨識的訊息，避免停留在永久載入狀態。
     window.addEventListener('error', event => {
       const loading = document.querySelector('#loading');
       if (loading && !loading.hidden) {
         loading.textContent = '3D 程式載入失敗，請重新整理頁面';
         const status = document.querySelector('#status');
-        if (status) status.textContent = '若仍無法載入，請切換 Wi-Fi／行動網路後再試。';
+        if (status) status.textContent = '請確認專案檔案已完整上傳，並重新整理頁面。';
       }
     });
     window.setTimeout(() => {
@@ -85,7 +85,7 @@
       if (loading && !loading.hidden && loading.textContent.includes('載入 3D')) {
         loading.textContent = '載入逾時，請重新整理或檢查網路';
         const status = document.querySelector('#status');
-        if (status) status.textContent = '3D 衣服載入時間過長，請重新整理頁面；首次開啟需連線下載模型。';
+        if (status) status.textContent = '3D 衣服載入時間過長，請確認網路連線並重新整理頁面。';
       }
     }, 30000);
   </script>
@@ -97,6 +97,6 @@
       }
     }
   </script>
-  <script type="module" src="app.js?v=6-cdn-bones"></script>
+  <script type="module" src="app.js?v=8-self-hosted-mediapipe"></script>
 </body>
 </html>

@@ -376,60 +376,27 @@ function renderLoop() {
 }
 
 async function createPoseLandmarker() {
-  const visionVersion = '0.10.22';
-  const cdnSources = [
-    {
-      label: 'jsDelivr',
-      moduleUrl: `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${visionVersion}/vision_bundle.mjs`,
-      wasmUrl: `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${visionVersion}/wasm`
+  const localBase = new URL('./assets/mediapipe/', import.meta.url);
+  const vision = await import(new URL('vision_bundle.mjs', localBase).href);
+  const files = await vision.FilesetResolver.forVisionTasks(new URL('wasm/', localBase).href);
+  const options = {
+    baseOptions: {
+      modelAssetPath: new URL('pose_landmarker_lite.task', localBase).href,
+      delegate: 'GPU'
     },
-    {
-      label: 'unpkg',
-      moduleUrl: `https://unpkg.com/@mediapipe/tasks-vision@${visionVersion}/vision_bundle.mjs`,
-      wasmUrl: `https://unpkg.com/@mediapipe/tasks-vision@${visionVersion}/wasm`
-    },
-    {
-      label: 'esm.sh',
-      moduleUrl: `https://esm.sh/@mediapipe/tasks-vision@${visionVersion}`,
-      wasmUrl: `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${visionVersion}/wasm`
-    }
-  ];
-  const failures = [];
-
-  for (const source of cdnSources) {
-    try {
-      const vision = await import(source.moduleUrl);
-      const files = await vision.FilesetResolver.forVisionTasks(source.wasmUrl);
-      const options = {
-        baseOptions: {
-          modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
-          delegate: 'GPU'
-        },
-        runningMode: 'VIDEO',
-        numPoses: 1,
-        minPoseDetectionConfidence: 0.5,
-        minPosePresenceConfidence: 0.5,
-        minTrackingConfidence: 0.5
-      };
-      try {
-        const tracker = await vision.PoseLandmarker.createFromOptions(files, options);
-        console.info('MediaPipe loaded from:', source.label);
-        return tracker;
-      } catch (gpuError) {
-        console.info('GPU pose delegate unavailable; retrying with CPU.', gpuError);
-        options.baseOptions.delegate = 'CPU';
-        const tracker = await vision.PoseLandmarker.createFromOptions(files, options);
-        console.info('MediaPipe loaded from:', source.label, 'using CPU.');
-        return tracker;
-      }
-    } catch (error) {
-      failures.push(`${source.label}: ${error?.message || error}`);
-      console.warn('MediaPipe source failed; trying the next source.', source.label, error);
-    }
+    runningMode: 'VIDEO',
+    numPoses: 1,
+    minPoseDetectionConfidence: 0.5,
+    minPosePresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5
+  };
+  try {
+    return await vision.PoseLandmarker.createFromOptions(files, options);
+  } catch (gpuError) {
+    console.info('GPU pose delegate unavailable; retrying with CPU.', gpuError);
+    options.baseOptions.delegate = 'CPU';
+    return await vision.PoseLandmarker.createFromOptions(files, options);
   }
-
-  const detail = failures[failures.length - 1] || '未知載入錯誤';
-  throw new Error(`MediaPipe 的 jsDelivr、unpkg 與 esm.sh 載入來源均失敗。請切換 Wi-Fi／行動網路後重試；最後錯誤：${detail}`);
 }
 
 async function stopCamera() {
@@ -490,7 +457,7 @@ async function initializePoseTracker(session = cameraSession) {
       stopCameraButton.hidden = false;
       setTrackingBadge('追蹤模型載入失敗', 'warning');
       const detail = [error?.name, error?.message].filter(Boolean).join('：').slice(0, 180);
-      say(`相機已開啟，但人體追蹤載入失敗${detail ? `（${detail}）` : ''}。請切換網路後按「重試人體追蹤」。`);
+      say(`相機已開啟，但人體追蹤載入失敗${detail ? `（${detail}）` : ''}。請確認專案中的 assets/mediapipe 資料夾已完整上傳，再重新整理重試。`);
     }
   } finally {
     poseLoading = false;
