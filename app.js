@@ -1,10 +1,41 @@
-const canvas = document.querySelector('#preview');
-const ctx = canvas.getContext('2d');
-const photoInput = document.querySelector('#photo');
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
+import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/loaders/GLTFLoader.js';
+
+// 換衣服時優先用相同檔名覆蓋 assets/Garment_1_3D.glb。
+// 若新模型骨骼命名不同，請只修改此處 bones 對照表。
+const CONFIG = {
+  modelUrl: './assets/Garment_1_3D.glb',
+  worldHeight: 2.4,
+  targetWidthToShoulders: 1.78,
+  targetHeightToTorso: 1.12,
+  modelYaw: 0,
+  minimumVisibility: 0.45,
+  bones: {
+    leftClavicle: 'Bip001 L Clavicle',
+    leftUpperArm: 'Bip001 L UpperArm',
+    leftForearm: 'Bip001 L Forearm',
+    leftHand: 'Bip001 L Hand',
+    rightClavicle: 'Bip001 R Clavicle',
+    rightUpperArm: 'Bip001 R UpperArm',
+    rightForearm: 'Bip001 R Forearm',
+    rightHand: 'Bip001 R Hand'
+  }
+};
+
+const stage = document.querySelector('#stage');
+const video = document.querySelector('#camera');
+const rendererCanvas = document.querySelector('#threeCanvas');
+const capturedImage = document.querySelector('#capturedImage');
+const guide = document.querySelector('#guide');
+const loadingLabel = document.querySelector('#loading');
+const trackingBadge = document.querySelector('#trackingBadge');
+const startButton = document.querySelector('#startCamera');
+const captureButton = document.querySelector('#capture');
+const retakeButton = document.querySelector('#retake');
 const downloadButton = document.querySelector('#download');
 const resetButton = document.querySelector('#reset');
+const cameraFacing = document.querySelector('#cameraFacing');
 const statusText = document.querySelector('#status');
-const emptyState = document.querySelector('#empty');
 const scaleControl = document.querySelector('#scale');
 const xControl = document.querySelector('#offsetX');
 const yControl = document.querySelector('#offsetY');
@@ -12,141 +43,509 @@ const scaleValue = document.querySelector('#scaleValue');
 const xValue = document.querySelector('#xValue');
 const yValue = document.querySelector('#yValue');
 
-const photo = new Image();
-const garment = new Image();
-let hasPhoto = false;
-let dragging = false;
-let previousPointer = null;
+const scene = new THREE.Scene();
+const camera3d = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 20);
+camera3d.position.set(0, 0, 5);
+camera3d.lookAt(0, 0, 0);
 
-// 請將去背 PNG 放在 assets 資料夾，並使用此檔名。
-garment.src = './assets/flour-sack-shirt.png';
-garment.onload = drawPreview;
+const renderer = new THREE.WebGLRenderer({
+  canvas: rendererCanvas,
+  alpha: true,
+  antialias: true,
+  preserveDrawingBuffer: true
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
+renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
 
-function updateSliderReadouts() {
+scene.add(new THREE.HemisphereLight(0xffffff, 0x877861, 2.1));
+const keyLight = new THREE.DirectionalLight(0xfff3dc, 2.2);
+keyLight.position.set(-1.5, 2.5, 4);
+scene.add(keyLight);
+const fillLight = new THREE.DirectionalLight(0xdce9ff, 0.8);
+fillLight.position.set(2, 0.5, 2);
+scene.add(fillLight);
+
+const garmentAnchor = new THREE.Group();
+scene.add(garmentAnchor);
+
+let garmentScene = null;
+let garmentBounds = null;
+let garmentReady = false;
+let poseLandmarker = null;
+let cameraStream = null;
+let cameraReady = false;
+let trackedPose = null;
+let isCaptured = false;
+let capturedBlobUrl = null;
+let lastVideoTime = -1;
+let lastPoseStatus = '';
+const bones = {};
+const originalBoneQuaternions = new Map();
+
+function say(message) {
+  statusText.textContent = message;
+}
+
+function setTrackingBadge(message, state = '') {
+  if (trackingBadge.textContent === message && trackingBadge.className === `tracking-badge ${state}`) return;
+  trackingBadge.textContent = message;
+  trackingBadge.className = `tracking-badge ${state}`;
+}
+
+function updateReadouts() {
   scaleValue.value = Number(scaleControl.value).toFixed(2);
   xValue.value = xControl.value;
   yValue.value = yControl.value;
 }
 
-function fitPhoto(source) {
-  const maxSide = 2000;
-  const ratio = Math.min(1, maxSide / Math.max(source.naturalWidth, source.naturalHeight));
-  canvas.width = Math.round(source.naturalWidth * ratio);
-  canvas.height = Math.round(source.naturalHeight * ratio);
-  hasPhoto = true;
-  emptyState.hidden = true;
-  downloadButton.disabled = false;
-  resetButton.disabled = false;
-  [scaleControl, xControl, yControl].forEach(control => control.disabled = false);
-  updateSliderReadouts();
-  drawPreview();
+function resizeScene() {
+  const width = Math.max(1, stage.clientWidth);
+  const height = Math.max(1, stage.clientHeight);
+  const halfHeight = CONFIG.worldHeight / 2;
+  const halfWidth = halfHeight * width / height;
+  camera3d.left = -halfWidth;
+  camera3d.right = halfWidth;
+  camera3d.top = halfHeight;
+  camera3d.bottom = -halfHeight;
+  camera3d.updateProjectionMatrix();
+  renderer.setSize(width, height, false);
+  if (garmentReady && trackedPose) fitGarment(trackedPose);
 }
 
-function drawPreview() {
-  if (!hasPhoto || !photo.complete || !photo.naturalWidth) return;
+new ResizeObserver(resizeScene).observe(stage);
+window.addEventListener('resize', resizeScene);
 
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(photo, 0, 0, canvas.width, canvas.height);
-  if (!garment.complete || !garment.naturalWidth) return;
+function loadGarment() {
+  loadingLabel.hidden = false;
+  new GLTFLoader().load(CONFIG.modelUrl, gltf => {
+    garmentScene = gltf.scene;
+    garmentScene.updateMatrixWorld(true);
 
-  // 以照片寬度估算衣服大小；參觀者可再用滑桿或直接拖曳調整。
-  const garmentWidth = canvas.width * Number(scaleControl.value) / 3.57;
-  const garmentHeight = garmentWidth * garment.naturalHeight / garment.naturalWidth;
-  const centerX = canvas.width * (0.5 + Number(xControl.value) / 100);
-  const topY = canvas.height * (0.32 + Number(yControl.value) / 100) - garmentHeight * 0.13;
+    const originalBounds = new THREE.Box3().setFromObject(garmentScene);
+    const center = originalBounds.getCenter(new THREE.Vector3());
+    garmentBounds = originalBounds.getSize(new THREE.Vector3());
+    garmentScene.position.sub(center);
 
-  ctx.save();
-  // 輕微投影增加衣服與照片的層次；衣服本身的布紋與皺褶仍由 PNG 提供。
-  ctx.shadowColor = 'rgba(35, 27, 18, 0.18)';
-  ctx.shadowBlur = Math.max(3, garmentWidth * 0.012);
-  ctx.shadowOffsetY = Math.max(2, garmentWidth * 0.006);
-  ctx.drawImage(garment, centerX - garmentWidth / 2, topY, garmentWidth, garmentHeight);
-  ctx.restore();
+    garmentScene.traverse(object => {
+      if (object.isMesh) {
+        object.frustumCulled = false;
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) {
+          if (!material) continue;
+          material.side = THREE.DoubleSide;
+          material.needsUpdate = true;
+        }
+      }
+    });
+
+    garmentAnchor.add(garmentScene);
+    garmentAnchor.rotation.y = CONFIG.modelYaw;
+    garmentAnchor.updateMatrixWorld(true);
+
+    for (const [key, name] of Object.entries(CONFIG.bones)) {
+      const bone = garmentScene.getObjectByName(name);
+      if (bone) {
+        bones[key] = bone;
+        originalBoneQuaternions.set(bone, bone.quaternion.clone());
+      }
+    }
+
+    garmentReady = true;
+    loadingLabel.hidden = true;
+    startButton.disabled = false;
+    startButton.textContent = '啟動相機';
+    updateControlState();
+    say(Object.keys(bones).length >= 4
+      ? '3D 衣服已載入。啟動相機後，請讓雙肩、手臂與腰部入鏡。'
+      : '3D 衣服已載入，但骨骼名稱與設定不完全相符；仍可試穿，請檢查 CONFIG.bones。');
+    resizeScene();
+  }, undefined, error => {
+    loadingLabel.hidden = true;
+    startButton.disabled = true;
+    say('無法載入 3D 衣服。請確認 assets/Garment_1_3D.glb 已上傳至 GitHub。');
+    console.error('GLB load failed:', error);
+  });
 }
 
-photoInput.addEventListener('change', () => {
-  const file = photoInput.files?.[0];
-  if (!file) return;
-  const url = URL.createObjectURL(file);
-  photo.onload = () => {
-    fitPhoto(photo);
-    URL.revokeObjectURL(url);
-    statusText.textContent = '照片已載入。可拖曳衣服，或使用下方滑桿調整大小與位置。';
+function updateControlState() {
+  const enabled = cameraReady && !isCaptured;
+  [scaleControl, xControl, yControl, resetButton].forEach(control => { control.disabled = !enabled; });
+  captureButton.disabled = !enabled || !trackedPose;
+  downloadButton.disabled = !isCaptured;
+}
+
+function videoCropForStage() {
+  const sourceWidth = video.videoWidth;
+  const sourceHeight = video.videoHeight;
+  const stageAspect = stage.clientWidth / stage.clientHeight;
+  const sourceAspect = sourceWidth / sourceHeight;
+  if (sourceAspect > stageAspect) {
+    const cropWidth = sourceHeight * stageAspect;
+    return { x: (sourceWidth - cropWidth) / 2, y: 0, width: cropWidth, height: sourceHeight };
+  }
+  const cropHeight = sourceWidth / stageAspect;
+  return { x: 0, y: (sourceHeight - cropHeight) / 2, width: sourceWidth, height: cropHeight };
+}
+
+function stagePoint(landmark) {
+  if (!landmark || (landmark.visibility ?? 1) < CONFIG.minimumVisibility) return null;
+  const crop = videoCropForStage();
+  const x = (landmark.x * video.videoWidth - crop.x) / crop.width;
+  const y = (landmark.y * video.videoHeight - crop.y) / crop.height;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return { x, y, visibility: landmark.visibility ?? 1 };
+}
+
+function stageToWorld(point) {
+  return new THREE.Vector3(
+    camera3d.left + point.x * (camera3d.right - camera3d.left),
+    camera3d.top - point.y * (camera3d.top - camera3d.bottom),
+    0
+  );
+}
+
+function midpoint(a, b) {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
+function fitGarment(pose) {
+  if (!garmentReady || !garmentBounds || !pose?.leftShoulder || !pose?.rightShoulder) return;
+
+  const leftShoulder = stageToWorld(pose.leftShoulder);
+  const rightShoulder = stageToWorld(pose.rightShoulder);
+  const shoulderMid = leftShoulder.clone().add(rightShoulder).multiplyScalar(0.5);
+  const shoulderWidth = leftShoulder.distanceTo(rightShoulder);
+  if (shoulderWidth < 0.05) return;
+
+  const hipMid = pose.leftHip && pose.rightHip
+    ? stageToWorld(midpoint(pose.leftHip, pose.rightHip))
+    : shoulderMid.clone().add(new THREE.Vector3(0, -shoulderWidth * 1.05, 0));
+  const torsoLength = Math.max(shoulderWidth * 0.75, shoulderMid.distanceTo(hipMid));
+  const userScale = Number(scaleControl.value);
+  const scaleX = shoulderWidth * CONFIG.targetWidthToShoulders * userScale / Math.max(garmentBounds.x, 0.001);
+  const scaleY = torsoLength * CONFIG.targetHeightToTorso * userScale / Math.max(garmentBounds.y, 0.001);
+
+  garmentAnchor.scale.set(scaleX, scaleY, Math.sqrt(scaleX * scaleY));
+  const xOffset = Number(xControl.value) / 100 * (camera3d.right - camera3d.left);
+  const yOffset = Number(yControl.value) / 100 * (camera3d.top - camera3d.bottom);
+  const topOfGarment = shoulderMid.y + shoulderWidth * 0.025;
+  garmentAnchor.position.set(shoulderMid.x + xOffset, topOfGarment - garmentBounds.y * scaleY / 2 + yOffset, 0);
+
+  // 只依肩線傾斜旋轉衣服，避免身體偏轉時衣服突然翻轉。
+  const leftToRight = leftShoulder.x < rightShoulder.x
+    ? rightShoulder.clone().sub(leftShoulder)
+    : leftShoulder.clone().sub(rightShoulder);
+  garmentAnchor.rotation.z = Math.atan2(leftToRight.y, leftToRight.x);
+  garmentAnchor.rotation.y = CONFIG.modelYaw;
+  garmentAnchor.updateMatrixWorld(true);
+
+  driveArms(pose);
+}
+
+function alignBoneToLandmarks(bone, child, start, end) {
+  if (!bone || !child || !start || !end) return;
+  const targetDirection = stageToWorld(end).sub(stageToWorld(start));
+  if (targetDirection.lengthSq() < 1e-7) return;
+  targetDirection.normalize();
+
+  const bonePosition = bone.getWorldPosition(new THREE.Vector3());
+  const childPosition = child.getWorldPosition(new THREE.Vector3());
+  const restDirectionInCurrentRoot = childPosition.sub(bonePosition).normalize();
+  if (restDirectionInCurrentRoot.lengthSq() < 1e-7) return;
+
+  const currentWorldRotation = bone.getWorldQuaternion(new THREE.Quaternion());
+  const swing = new THREE.Quaternion().setFromUnitVectors(restDirectionInCurrentRoot, targetDirection);
+  const desiredWorldRotation = swing.multiply(currentWorldRotation);
+  const parentWorldRotation = bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+  bone.quaternion.copy(parentWorldRotation.multiply(desiredWorldRotation));
+  garmentAnchor.updateMatrixWorld(true);
+}
+
+function driveArms(pose) {
+  // 每一幀先還原骨骼原始姿勢，再套用最新追蹤方向，避免連續旋轉造成漂移。
+  for (const [bone, quaternion] of originalBoneQuaternions) bone.quaternion.copy(quaternion);
+  garmentAnchor.updateMatrixWorld(true);
+
+  const shoulderMid = midpoint(pose.leftShoulder, pose.rightShoulder);
+  alignBoneToLandmarks(bones.leftClavicle, bones.leftUpperArm, shoulderMid, pose.leftShoulder);
+  alignBoneToLandmarks(bones.leftUpperArm, bones.leftForearm, pose.leftShoulder, pose.leftElbow);
+  alignBoneToLandmarks(bones.leftForearm, bones.leftHand, pose.leftElbow, pose.leftWrist);
+  alignBoneToLandmarks(bones.rightClavicle, bones.rightUpperArm, shoulderMid, pose.rightShoulder);
+  alignBoneToLandmarks(bones.rightUpperArm, bones.rightForearm, pose.rightShoulder, pose.rightElbow);
+  alignBoneToLandmarks(bones.rightForearm, bones.rightHand, pose.rightElbow, pose.rightWrist);
+}
+
+function poseFromResult(result) {
+  const landmarks = result?.landmarks?.[0];
+  if (!landmarks) return null;
+  const get = index => stagePoint(landmarks[index]);
+  const pose = {
+    leftShoulder: get(11), rightShoulder: get(12),
+    leftElbow: get(13), rightElbow: get(14),
+    leftWrist: get(15), rightWrist: get(16),
+    leftHip: get(23), rightHip: get(24)
   };
-  photo.onerror = () => {
-    URL.revokeObjectURL(url);
-    statusText.textContent = '無法讀取這張照片，請重新選擇。';
+  if (!pose.leftShoulder || !pose.rightShoulder) return null;
+  return pose;
+}
+
+function smoothPose(nextPose, previousPose, amount = 0.38) {
+  if (!nextPose || !previousPose) return nextPose;
+  const result = {};
+  for (const key of Object.keys(nextPose)) {
+    const next = nextPose[key];
+    const previous = previousPose[key];
+    if (!next) {
+      result[key] = null;
+      continue;
+    }
+    if (!previous) {
+      result[key] = next;
+      continue;
+    }
+    result[key] = {
+      x: previous.x + (next.x - previous.x) * amount,
+      y: previous.y + (next.y - previous.y) * amount,
+      visibility: next.visibility
+    };
+  }
+  return result;
+}
+
+function renderLoop() {
+  requestAnimationFrame(renderLoop);
+  if (cameraReady && poseLandmarker && !isCaptured && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    try {
+      const result = poseLandmarker.detectForVideo(video, Math.round(video.currentTime * 1000));
+      trackedPose = smoothPose(poseFromResult(result), trackedPose);
+      guide.hidden = Boolean(trackedPose);
+      if (trackedPose) {
+        fitGarment(trackedPose);
+        if (lastPoseStatus !== 'found') {
+          say('已偵測到肩膀。請自然放鬆手臂，衣服會依肩寬與軀幹比例調整。');
+          setTrackingBadge('人體追蹤中', 'active');
+          lastPoseStatus = 'found';
+        }
+      } else {
+        garmentAnchor.visible = false;
+        if (lastPoseStatus !== 'missing') {
+          say('請面向鏡頭，讓左右肩膀完整入鏡。');
+          setTrackingBadge('尋找人物中', 'warning');
+          lastPoseStatus = 'missing';
+        }
+      }
+      garmentAnchor.visible = Boolean(trackedPose);
+      updateControlState();
+    } catch (error) {
+      console.warn('Pose tracking frame skipped:', error);
+    }
+  }
+  renderer.render(scene, camera3d);
+}
+
+async function createPoseLandmarker() {
+  const visionVersion = '0.10.22';
+  const vision = await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${visionVersion}/vision_bundle.mjs`);
+  const files = await vision.FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${visionVersion}/wasm`);
+  const options = {
+    baseOptions: {
+      modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+      delegate: 'GPU'
+    },
+    runningMode: 'VIDEO',
+    numPoses: 1,
+    minPoseDetectionConfidence: 0.5,
+    minPosePresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5
   };
-  photo.src = url;
+  try {
+    return await vision.PoseLandmarker.createFromOptions(files, options);
+  } catch (gpuError) {
+    console.info('GPU pose delegate unavailable; retrying with CPU.', gpuError);
+    options.baseOptions.delegate = 'CPU';
+    return await vision.PoseLandmarker.createFromOptions(files, options);
+  }
+}
+
+async function stopCamera() {
+  if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
+  cameraStream = null;
+  video.srcObject = null;
+  cameraReady = false;
+  trackedPose = null;
+  lastVideoTime = -1;
+  lastPoseStatus = '';
+  garmentAnchor.visible = false;
+  guide.hidden = false;
+  stage.classList.remove('is-captured');
+  startButton.textContent = '啟動相機';
+  captureButton.disabled = true;
+  [scaleControl, xControl, yControl, resetButton].forEach(control => { control.disabled = true; });
+  setTrackingBadge('等待啟動相機');
+}
+
+async function startCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    say('此瀏覽器無法使用相機。請以 HTTPS 網址開啟，並允許相機權限。');
+    return;
+  }
+  startButton.disabled = true;
+  say('正在啟動相機與人體追蹤…');
+  try {
+    // 先在使用者點擊後立即要求相機權限，避免等待模型下載期間失去 iOS 瀏覽器的使用者操作狀態。
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: { ideal: cameraFacing.value },
+        width: { ideal: 1280 },
+        height: { ideal: 1600 }
+      }
+    });
+    video.srcObject = cameraStream;
+    await video.play();
+    await new Promise(resolve => {
+      if (video.videoWidth > 0) resolve();
+      else video.addEventListener('loadedmetadata', resolve, { once: true });
+    });
+    say('相機已開啟，正在載入人體追蹤模型…');
+    if (!poseLandmarker) poseLandmarker = await createPoseLandmarker();
+    cameraReady = true;
+    isCaptured = false;
+    stage.classList.remove('is-captured');
+    startButton.textContent = '關閉相機';
+    startButton.disabled = false;
+    setTrackingBadge('尋找人物中', 'warning');
+    say('相機已啟動。請正面站立，讓肩膀與上半身完整入鏡。');
+    resizeScene();
+    updateControlState();
+  } catch (error) {
+    console.error(error);
+    if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
+    cameraStream = null;
+    cameraReady = false;
+    startButton.disabled = false;
+    startButton.textContent = '重新啟動相機';
+    const message = error?.name === 'NotAllowedError'
+      ? '相機權限未開啟。請在瀏覽器設定允許相機，再重新啟動。'
+      : error?.name === 'NotFoundError'
+        ? '找不到可用的相機。請確認裝置有相機，或改用其他手機。'
+        : '相機或人體追蹤啟動失敗。請確認網路與相機權限後重試。';
+    say(message);
+    setTrackingBadge('相機尚未啟動', 'warning');
+  }
+}
+
+function coverCrop(sourceWidth, sourceHeight, targetAspect) {
+  const sourceAspect = sourceWidth / sourceHeight;
+  if (sourceAspect > targetAspect) {
+    const width = sourceHeight * targetAspect;
+    return { x: (sourceWidth - width) / 2, y: 0, width, height: sourceHeight };
+  }
+  const height = sourceWidth / targetAspect;
+  return { x: 0, y: (sourceHeight - height) / 2, width: sourceWidth, height };
+}
+
+function makePhotoBlob() {
+  return new Promise((resolve, reject) => {
+    const targetAspect = stage.clientWidth / stage.clientHeight;
+    const crop = coverCrop(video.videoWidth, video.videoHeight, targetAspect);
+    const maxSide = 2400;
+    const reduction = Math.min(1, maxSide / Math.max(crop.width, crop.height));
+    const output = document.createElement('canvas');
+    output.width = Math.max(1, Math.round(crop.width * reduction));
+    output.height = Math.max(1, Math.round(crop.height * reduction));
+    const context = output.getContext('2d');
+    context.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, output.width, output.height);
+    context.drawImage(rendererCanvas, 0, 0, output.width, output.height);
+    output.toBlob(blob => blob ? resolve({ blob, output }) : reject(new Error('Photo export failed')), 'image/png');
+  });
+}
+
+async function capturePhoto() {
+  if (!cameraReady || !trackedPose || !garmentReady) return;
+  captureButton.disabled = true;
+  say('正在合成試穿照片…');
+  try {
+    // 讓 3D 畫面先以最新一組人體關鍵點完成繪製，再合成照片。
+    fitGarment(trackedPose);
+    renderer.render(scene, camera3d);
+    const { blob } = await makePhotoBlob();
+    if (capturedBlobUrl) URL.revokeObjectURL(capturedBlobUrl);
+    capturedBlobUrl = URL.createObjectURL(blob);
+    capturedImage.src = capturedBlobUrl;
+    isCaptured = true;
+    stage.classList.add('is-captured');
+    retakeButton.hidden = false;
+    say('照片已拍攝。確認效果後可下載，或重新拍攝。');
+    downloadButton.disabled = false;
+  } catch (error) {
+    console.error(error);
+    say('照片合成失敗，請重新拍攝。');
+    captureButton.disabled = false;
+  }
+}
+
+function resetAdjustments() {
+  scaleControl.value = '1';
+  xControl.value = '0';
+  yControl.value = '0';
+  updateReadouts();
+  if (trackedPose) fitGarment(trackedPose);
+  say('衣服比例與位置已重設。');
+}
+
+startButton.addEventListener('click', async () => {
+  if (cameraReady) {
+    await stopCamera();
+    say('相機已關閉。');
+    return;
+  }
+  await startCamera();
+});
+
+cameraFacing.addEventListener('change', async () => {
+  if (!cameraReady) return;
+  await stopCamera();
+  await startCamera();
 });
 
 for (const control of [scaleControl, xControl, yControl]) {
   control.addEventListener('input', () => {
-    updateSliderReadouts();
-    drawPreview();
+    updateReadouts();
+    if (trackedPose) fitGarment(trackedPose);
   });
 }
 
-resetButton.addEventListener('click', () => {
-  scaleControl.value = '2.7';
-  xControl.value = '0';
-  yControl.value = '0';
-  updateSliderReadouts();
-  drawPreview();
-  statusText.textContent = '衣服位置已重設。';
+resetButton.addEventListener('click', resetAdjustments);
+captureButton.addEventListener('click', capturePhoto);
+retakeButton.addEventListener('click', () => {
+  isCaptured = false;
+  stage.classList.remove('is-captured');
+  retakeButton.hidden = true;
+  downloadButton.disabled = true;
+  captureButton.disabled = !trackedPose;
+  say('請重新站定位，確認衣服對齊後再拍攝。');
 });
-
-// 可直接在照片上拖曳衣服；範圍仍受滑桿設定的上下限控制。
-canvas.addEventListener('pointerdown', event => {
-  if (!hasPhoto || !garment.complete || !garment.naturalWidth) return;
-  const rect = canvas.getBoundingClientRect();
-  const garmentWidth = canvas.width * Number(scaleControl.value) / 3.57;
-  const garmentHeight = garmentWidth * garment.naturalHeight / garment.naturalWidth;
-  const centerX = canvas.width * (0.5 + Number(xControl.value) / 100);
-  const topY = canvas.height * (0.32 + Number(yControl.value) / 100) - garmentHeight * 0.13;
-  const pointerX = (event.clientX - rect.left) * canvas.width / rect.width;
-  const pointerY = (event.clientY - rect.top) * canvas.height / rect.height;
-  if (pointerX < centerX - garmentWidth / 2 || pointerX > centerX + garmentWidth / 2 || pointerY < topY || pointerY > topY + garmentHeight) return;
-
-  dragging = true;
-  previousPointer = { x: event.clientX, y: event.clientY };
-  canvas.setPointerCapture(event.pointerId);
-  canvas.style.cursor = 'grabbing';
-  event.preventDefault();
-});
-
-canvas.addEventListener('pointermove', event => {
-  if (!dragging || !previousPointer) return;
-  const rect = canvas.getBoundingClientRect();
-  const dx = event.clientX - previousPointer.x;
-  const dy = event.clientY - previousPointer.y;
-  xControl.value = String(Math.max(-40, Math.min(40, Number(xControl.value) + dx / rect.width * 100)));
-  yControl.value = String(Math.max(-40, Math.min(40, Number(yControl.value) + dy / rect.height * 100)));
-  previousPointer = { x: event.clientX, y: event.clientY };
-  updateSliderReadouts();
-  drawPreview();
-});
-
-function stopDragging() {
-  dragging = false;
-  previousPointer = null;
-  canvas.style.cursor = 'grab';
-}
-canvas.addEventListener('pointerup', stopDragging);
-canvas.addEventListener('pointercancel', stopDragging);
 
 downloadButton.addEventListener('click', () => {
-  if (!hasPhoto) return;
-  canvas.toBlob(blob => {
-    if (!blob) {
-      statusText.textContent = '照片匯出失敗，請重新操作。';
-      return;
-    }
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `穿上記憶-${new Date().toISOString().slice(0, 10)}.png`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-  }, 'image/png');
+  if (!capturedBlobUrl) return;
+  const link = document.createElement('a');
+  link.href = capturedBlobUrl;
+  link.download = `穿上記憶-${new Date().toISOString().slice(0, 10)}.png`;
+  link.click();
 });
+
+window.addEventListener('pagehide', () => {
+  if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
+  if (poseLandmarker) poseLandmarker.close();
+  if (capturedBlobUrl) URL.revokeObjectURL(capturedBlobUrl);
+});
+
+updateReadouts();
+resizeScene();
+loadGarment();
+renderLoop();

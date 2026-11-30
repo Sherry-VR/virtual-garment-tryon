@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#183d39">
-  <title>穿上記憶｜衣服試穿體驗</title>
+  <meta name="description" content="透過手機鏡頭與人體追蹤，體驗穿上歷史衣服。">
+  <title>穿上記憶｜3D 衣服試穿體驗</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,45 +13,61 @@
     <header class="masthead">
       <div class="eyebrow">展覽互動體驗</div>
       <h1>穿上記憶</h1>
-      <p>拍下照片，看看自己穿上這件衣服的模樣。</p>
+      <p>站到鏡頭前，看看自己穿上這件歷史衣服的模樣。</p>
     </header>
 
-    <section class="workspace" aria-label="衣服試穿操作區">
-      <div class="preview-wrap">
-        <canvas id="preview" aria-label="試穿照片預覽"></canvas>
-        <div id="empty" class="empty-state">
-          <div class="camera-icon" aria-hidden="true">＋</div>
-          <strong>先拍照或選擇一張照片</strong>
-          <span>建議正面站立、肩膀完整入鏡</span>
+    <section class="workspace" aria-label="3D 衣服試穿操作區">
+      <div class="stage-column">
+        <div id="stage" class="stage" aria-label="即時試穿畫面">
+          <video id="camera" autoplay playsinline muted></video>
+          <canvas id="threeCanvas" aria-label="3D 衣服畫面"></canvas>
+          <img id="capturedImage" alt="試穿照片">
+          <div id="guide" class="guide" aria-hidden="true">
+            <div class="guide-head"></div>
+            <div class="guide-shoulders"></div>
+            <div class="guide-body"></div>
+            <span>請站在畫面中央，讓肩膀與上半身入鏡</span>
+          </div>
+          <div id="loading" class="loading">正在載入 3D 衣服…</div>
+          <div id="trackingBadge" class="tracking-badge">等待啟動相機</div>
+        </div>
+        <div class="camera-row">
+          <label class="camera-choice">鏡頭
+            <select id="cameraFacing" aria-label="選擇前後鏡頭">
+              <option value="environment" selected>後鏡頭（建議請朋友協助）</option>
+              <option value="user">前鏡頭（自拍）</option>
+            </select>
+          </label>
+          <span class="stage-hint">請保持正面，肩膀、手臂及腰部盡量入鏡</span>
         </div>
       </div>
 
       <div class="controls">
-        <label class="primary-button" for="photo">拍照／選擇照片</label>
-        <input id="photo" type="file" accept="image/*" capture="user">
-
-        <p id="status" class="status" aria-live="polite">照片只在這台手機的瀏覽器中處理，不會上傳。可請朋友用後鏡頭協助拍攝。</p>
+        <button id="startCamera" class="primary-button" type="button" disabled>載入中…</button>
+        <p id="status" class="status" aria-live="polite">正在準備 3D 衣服與人體追蹤模型。</p>
 
         <details class="adjustments" open>
-          <summary>微調衣服位置</summary>
-          <label>衣服大小 <output id="scaleValue">2.7</output>
-            <input id="scale" type="range" min="2.0" max="3.8" step="0.05" value="2.7" disabled>
+          <summary>試穿微調</summary>
+          <label>衣服比例 <output id="scaleValue">1.00</output>
+            <input id="scale" type="range" min="0.75" max="1.30" step="0.01" value="1" disabled>
           </label>
           <label>左右位置 <output id="xValue">0</output>
-            <input id="offsetX" type="range" min="-40" max="40" step="1" value="0" disabled>
+            <input id="offsetX" type="range" min="-18" max="18" step="1" value="0" disabled>
           </label>
           <label>上下位置 <output id="yValue">0</output>
-            <input id="offsetY" type="range" min="-40" max="40" step="1" value="0" disabled>
+            <input id="offsetY" type="range" min="-18" max="18" step="1" value="0" disabled>
           </label>
         </details>
 
         <button id="reset" class="secondary-button" type="button" disabled>重設衣服位置</button>
-        <button id="download" class="download-button" type="button" disabled>下載試穿照片</button>
-        <p class="privacy">請確認照片中的人物同意使用。離開頁面後，照片不會保留在本體驗中。</p>
+        <button id="capture" class="capture-button" type="button" disabled>拍下試穿照片</button>
+        <button id="retake" class="secondary-button" type="button" hidden>重新拍攝</button>
+        <button id="download" class="download-button" type="button" disabled>下載照片</button>
+        <p class="privacy">相機畫面與人體追蹤在此裝置的瀏覽器內處理，不會上傳照片。首次開啟會從網路載入必要的 3D 與追蹤程式。</p>
       </div>
     </section>
 
-    <footer>建議請朋友以後鏡頭拍攝正面上半身；手臂稍微離開身體，衣服圖案會更清楚。預覽中可直接拖曳衣服。</footer>
+    <footer>建議由朋友使用後鏡頭拍攝。請穿著合身上衣、面向鏡頭，並讓手臂稍微離開身體；辨識到肩膀後，3D 衣服會依身形與手臂位置調整。</footer>
   </main>
   <script type="module" src="app.js"></script>
 </body>
