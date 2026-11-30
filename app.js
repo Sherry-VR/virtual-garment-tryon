@@ -30,6 +30,7 @@ const guide = document.querySelector('#guide');
 const loadingLabel = document.querySelector('#loading');
 const trackingBadge = document.querySelector('#trackingBadge');
 const startButton = document.querySelector('#startCamera');
+const stopCameraButton = document.querySelector('#stopCamera');
 const captureButton = document.querySelector('#capture');
 const retakeButton = document.querySelector('#retake');
 const downloadButton = document.querySelector('#download');
@@ -77,6 +78,8 @@ let garmentReady = false;
 let poseLandmarker = null;
 let cameraStream = null;
 let cameraReady = false;
+let poseLoading = false;
+let cameraSession = 0;
 let trackedPose = null;
 let isCaptured = false;
 let capturedBlobUrl = null;
@@ -171,7 +174,7 @@ function loadGarment() {
 }
 
 function updateControlState() {
-  const enabled = cameraReady && !isCaptured;
+  const enabled = cameraReady && Boolean(poseLandmarker) && !isCaptured;
   [scaleControl, xControl, yControl, resetButton].forEach(control => { control.disabled = !enabled; });
   captureButton.disabled = !enabled || !trackedPose;
   downloadButton.disabled = !isCaptured;
@@ -372,6 +375,7 @@ async function createPoseLandmarker() {
 }
 
 async function stopCamera() {
+  cameraSession += 1;
   if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
   cameraStream = null;
   video.srcObject = null;
@@ -382,10 +386,61 @@ async function stopCamera() {
   garmentAnchor.visible = false;
   guide.hidden = false;
   stage.classList.remove('is-captured');
-  startButton.textContent = '啟動相機';
+  startButton.textContent = poseLoading ? '正在結束追蹤載入…' : '啟動相機';
+  startButton.disabled = !garmentReady || poseLoading;
+  stopCameraButton.hidden = true;
   captureButton.disabled = true;
   [scaleControl, xControl, yControl, resetButton].forEach(control => { control.disabled = true; });
   setTrackingBadge('等待啟動相機');
+}
+
+async function initializePoseTracker(session = cameraSession) {
+  if (!cameraReady) return;
+  if (poseLandmarker) {
+    startButton.disabled = false;
+    startButton.textContent = '關閉相機';
+    stopCameraButton.hidden = true;
+    setTrackingBadge('尋找人物中', 'warning');
+    say('相機已啟動。請正面站立，讓肩膀與上半身完整入鏡。');
+    updateControlState();
+    return;
+  }
+  if (poseLoading) return;
+  poseLoading = true;
+  startButton.disabled = true;
+  startButton.textContent = '載入追蹤中…';
+  stopCameraButton.hidden = false;
+  say('相機已開啟，正在載入人體追蹤模型…');
+  try {
+    const tracker = await createPoseLandmarker();
+    if (session !== cameraSession || !cameraReady) {
+      tracker.close();
+      return;
+    }
+    poseLandmarker = tracker;
+    startButton.textContent = '關閉相機';
+    startButton.disabled = false;
+    stopCameraButton.hidden = true;
+    setTrackingBadge('尋找人物中', 'warning');
+    say('相機已啟動。請正面站立，讓肩膀與上半身完整入鏡。');
+    updateControlState();
+  } catch (error) {
+    console.error('Pose Landmarker initialization failed:', error);
+    if (session === cameraSession && cameraReady) {
+      startButton.disabled = false;
+      startButton.textContent = '重試人體追蹤';
+      stopCameraButton.hidden = false;
+      setTrackingBadge('追蹤模型載入失敗', 'warning');
+      const detail = [error?.name, error?.message].filter(Boolean).join('：').slice(0, 180);
+      say(`相機已開啟，但人體追蹤載入失敗${detail ? `（${detail}）` : ''}。請切換網路後按「重試人體追蹤」。`);
+    }
+  } finally {
+    poseLoading = false;
+    if (!cameraReady) {
+      startButton.disabled = !garmentReady;
+      startButton.textContent = '啟動相機';
+    }
+  }
 }
 
 async function startCamera() {
@@ -393,6 +448,16 @@ async function startCamera() {
     say('此瀏覽器無法使用相機。請以 HTTPS 網址開啟，並允許相機權限。');
     return;
   }
+  if (cameraReady) {
+    if (poseLandmarker) {
+      await stopCamera();
+      say('相機已關閉。');
+    } else {
+      await initializePoseTracker(cameraSession);
+    }
+    return;
+  }
+  if (poseLoading) return;
   startButton.disabled = true;
   say('正在啟動相機與人體追蹤…');
   try {
@@ -411,17 +476,17 @@ async function startCamera() {
       if (video.videoWidth > 0) resolve();
       else video.addEventListener('loadedmetadata', resolve, { once: true });
     });
-    say('相機已開啟，正在載入人體追蹤模型…');
-    if (!poseLandmarker) poseLandmarker = await createPoseLandmarker();
     cameraReady = true;
+    cameraSession += 1;
     isCaptured = false;
     stage.classList.remove('is-captured');
-    startButton.textContent = '關閉相機';
-    startButton.disabled = false;
-    setTrackingBadge('尋找人物中', 'warning');
-    say('相機已啟動。請正面站立，讓肩膀與上半身完整入鏡。');
+    startButton.textContent = '載入追蹤中…';
+    startButton.disabled = true;
+    stopCameraButton.hidden = false;
+    setTrackingBadge('相機已開啟', 'warning');
     resizeScene();
     updateControlState();
+    await initializePoseTracker(cameraSession);
   } catch (error) {
     console.error(error);
     if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
@@ -429,11 +494,13 @@ async function startCamera() {
     cameraReady = false;
     startButton.disabled = false;
     startButton.textContent = '重新啟動相機';
+    stopCameraButton.hidden = true;
+    const reason = [error?.name, error?.message].filter(Boolean).join('：').slice(0, 180);
     const message = error?.name === 'NotAllowedError'
       ? '相機權限未開啟。請在瀏覽器設定允許相機，再重新啟動。'
       : error?.name === 'NotFoundError'
         ? '找不到可用的相機。請確認裝置有相機，或改用其他手機。'
-        : '相機或人體追蹤啟動失敗。請確認網路與相機權限後重試。';
+        : `相機啟動失敗${reason ? `（${reason}）` : ''}。請檢查相機是否正被其他 App 使用，或改選前鏡頭再試。`;
     say(message);
     setTrackingBadge('相機尚未啟動', 'warning');
   }
@@ -499,12 +566,12 @@ function resetAdjustments() {
 }
 
 startButton.addEventListener('click', async () => {
-  if (cameraReady) {
-    await stopCamera();
-    say('相機已關閉。');
-    return;
-  }
   await startCamera();
+});
+
+stopCameraButton.addEventListener('click', async () => {
+  await stopCamera();
+  say('相機已關閉。');
 });
 
 cameraFacing.addEventListener('change', async () => {
