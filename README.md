@@ -1,43 +1,35 @@
-# 穿上記憶｜手機衣服試穿體驗
+# 穿上記憶｜3D 衣服試穿體驗
 
-獨立的 GitHub Pages 靜態網頁專案。訪客用手機掃描 QR Code 開啟頁面，拍攝或選取照片，將衣服圖套合到照片上，微調後下載 PNG。
-
-## 第一版功能
-
-- 手機拍照或從相簿選照片
-- MediaPipe Pose Landmarker 在瀏覽器辨識肩膀位置
-- 以 2D 衣服圖片合成，不需 3D 衣服模型
-- 可手動調整衣服大小與位置
-- 輸出 PNG 到訪客自己的手機
-- 照片在瀏覽器本機處理，不上傳到網站
+GitHub Pages 靜態網頁。參觀者使用手機相機，透過 MediaPipe Pose Landmarker 偵測肩膀、手臂與髖部，並由 Three.js 顯示 3D 衣服、調整比例及輸出 PNG 試穿照片。相機影像只在參觀者裝置瀏覽器中處理。
 
 ## 專案檔案
 
-- `index.html`：操作介面
-- `style.css`：手機版與桌面版版面
-- `app.js`：照片處理、肩膀辨識、衣服合成與下載
-- `assets/麵粉袋做的衣服.jpg`：目前提供的衣服照片
+- `index.html`：手機操作介面。
+- `style.css`：相機舞台與響應式介面。
+- `app.js`：Three.js 場景、GLB 載入、相機、MediaPipe 人體追蹤與照片合成。
+- `assets/Garment_1_3D.glb`：目前 3D 衣服，含貼圖、Skin 與 Biped 骨架。
+- `assets/mediapipe/`：本機提供的 MediaPipe Tasks Vision 0.10.21、WASM 與 Pose Landmarker Lite 模型。
+- `assets/flour-sack-shirt.png`：舊版 2D 衣服素材，保留作為備份，目前頁面不再使用。
 
-目前程式會在瀏覽器中嘗試淡化照片的淺色背景。正式展出前建議將衣服影像製作成透明背景 PNG，再更新 `app.js` 中的素材路徑，以改善衣服邊緣品質。
+## 放到 GitHub Pages
 
-## 本機預覽
+將本資料夾中的 `index.html`、`style.css`、`app.js` 與完整 `assets` 資料夾上傳至 repository 對應位置，commit 並推送後，用 GitHub Pages 的 HTTPS 網址開啟。MediaPipe 程式、WASM 與追蹤模型由 Repository 本機提供；Three.js 與 3D 衣服仍需首次連線載入。
 
-請使用支援 HTTPS 或 localhost 的簡易網頁伺服器開啟專案。相機與部分瀏覽器功能不適用於直接以 `file://` 開啟的頁面。首次載入 MediaPipe 程式與模型需要網路連線；照片本身不會傳送到模型服務。
+## 更換衣服模型
 
-## 使用 GitHub Desktop 建立新專案
+1. 新模型匯出為 GLB，並放入 `assets` 資料夾。
+2. 若新檔沿用 `Garment_1_3D.glb` 檔名，直接覆蓋即可，不必修改程式路徑。
+3. 若骨骼仍採用 `Bip001 L/R Clavicle`、`UpperArm`、`Forearm`、`Hand` 命名，可直接使用目前設定。若骨骼名稱不同，只需修改 `app.js` 開頭 `CONFIG.bones` 對照表。
+4. 若衣服尺寸比例或朝向不同，調整 `CONFIG.targetWidthToShoulders`、`CONFIG.targetHeightToTorso` 或 `CONFIG.modelYaw`。
 
-1. 在 GitHub 建立新的 repository，建議名稱：`virtual-garment-tryon`。
-2. 下載或解壓本專案資料夾至電腦。
-3. 開啟 GitHub Desktop，選擇 **File → Add local repository…**，指定本專案資料夾。
-4. 若 GitHub Desktop 表示此資料夾不是 repository，選擇 **create a repository**；本資料夾已包含 Git 初始化資料時，直接選取即可。
-5. 在 GitHub Desktop 填寫摘要，例如 `Create first photo try-on prototype`，按 **Commit to main**。
-6. 按 **Publish repository** 上傳至 GitHub。要讓參觀者透過網址開啟，repository 必須公開，且網站內容會公開可讀。
-7. 在 GitHub repository 開啟 **Settings → Pages**，於 **Build and deployment** 選 **Deploy from a branch**，Branch 選 `main`、資料夾選 `/ (root)`，按 **Save**。
-8. 等待部署完成後，網址格式為 `https://你的帳號.github.io/virtual-garment-tryon/`；將網址製作成 QR Code。
+## 目前功能與限制
 
-## 重要限制
-
-- GitHub Pages 是靜態網站託管；程式與衣服素材會公開。請勿放入私人照片或敏感資料。
-- 第一次使用需要網路載入 MediaPipe 的瀏覽器程式與模型。
-- 自動定位只估算肩膀與衣服位置，第一版不會呈現衣服布料皺褶或精準遮擋手臂的 3D 效果。
-- 請在 iPhone Safari、Android Chrome 與展場實際 Wi-Fi 環境測試後再公開使用。
+- 固定使用後鏡頭，建議由朋友協助拍攝；頁面不提供自拍模式。
+- 相機畫面內提供拍照、相機開關與展開式試穿微調，拍攝與下載不必捲動至頁面下方。
+- 若人體追蹤模型無法啟動，畫面會保留相機串流並顯示錯誤細節；請先確認 `assets/mediapipe` 已完整上傳，再重新整理或重試。
+- 以左右肩寬估算衣服寬度，以肩部至髖部距離調整衣長。
+- 左右手臂的鎖骨、上臂與前臂依追蹤關鍵點轉動。
+- 可微調整體比例、上下及左右位置，拍照後可下載 PNG。
+- 不會上傳參觀者照片或鏡頭影像；退出頁面會關閉相機。
+- 目前沒有人體分割遮罩，因此衣服與手臂交疊處可能出現遮擋不完全；布料也不會進行即時物理模擬。
+- 每種新衣服模型仍需實際拍攝測試，必要時校正朝向、比例和骨骼名稱。

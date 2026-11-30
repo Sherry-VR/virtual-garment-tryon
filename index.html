@@ -30,45 +30,39 @@
           </div>
           <div id="loading" class="loading">正在載入 3D 衣服…</div>
           <div id="trackingBadge" class="tracking-badge">等待啟動相機</div>
+          <div class="stage-tools">
+            <details class="adjustments">
+              <summary>試穿微調</summary>
+              <label>衣服比例 <output id="scaleValue">1.00</output>
+                <input id="scale" type="range" min="0.75" max="1.30" step="0.01" value="1" disabled>
+              </label>
+              <label>左右位置 <output id="xValue">0</output>
+                <input id="offsetX" type="range" min="-18" max="18" step="1" value="0" disabled>
+              </label>
+              <label>上下位置 <output id="yValue">0</output>
+                <input id="offsetY" type="range" min="-18" max="18" step="1" value="0" disabled>
+              </label>
+              <button id="reset" class="secondary-button reset-button" type="button" disabled>重設衣服位置</button>
+            </details>
+            <div class="stage-actions">
+              <button id="startCamera" class="primary-button" type="button" disabled>載入中…</button>
+              <button id="stopCamera" class="secondary-button" type="button" hidden>關閉相機</button>
+              <button id="capture" class="capture-button" type="button" disabled hidden>拍下試穿照片</button>
+              <button id="retake" class="secondary-button" type="button" hidden>重新拍攝</button>
+              <button id="download" class="download-button" type="button" disabled hidden>下載照片</button>
+            </div>
+          </div>
         </div>
-        <div class="camera-row">
-          <label class="camera-choice">鏡頭
-            <select id="cameraFacing" aria-label="選擇前後鏡頭">
-              <option value="environment" selected>後鏡頭（建議請朋友協助）</option>
-              <option value="user">前鏡頭（自拍）</option>
-            </select>
-          </label>
-          <span class="stage-hint">請保持正面，肩膀、手臂及腰部盡量入鏡</span>
-        </div>
+        <p class="stage-hint">請由朋友使用後鏡頭拍攝，保持正面並讓肩膀、手臂及腰部入鏡。</p>
       </div>
 
       <div class="controls">
-        <button id="startCamera" class="primary-button" type="button" disabled>載入中…</button>
-        <button id="stopCamera" class="secondary-button" type="button" hidden>關閉相機</button>
         <p id="status" class="status" aria-live="polite">正在準備 3D 衣服與人體追蹤模型。</p>
-
-        <details class="adjustments" open>
-          <summary>試穿微調</summary>
-          <label>衣服比例 <output id="scaleValue">1.00</output>
-            <input id="scale" type="range" min="0.75" max="1.30" step="0.01" value="1" disabled>
-          </label>
-          <label>左右位置 <output id="xValue">0</output>
-            <input id="offsetX" type="range" min="-18" max="18" step="1" value="0" disabled>
-          </label>
-          <label>上下位置 <output id="yValue">0</output>
-            <input id="offsetY" type="range" min="-18" max="18" step="1" value="0" disabled>
-          </label>
-        </details>
-
-        <button id="reset" class="secondary-button" type="button" disabled>重設衣服位置</button>
-        <button id="capture" class="capture-button" type="button" disabled>拍下試穿照片</button>
-        <button id="retake" class="secondary-button" type="button" hidden>重新拍攝</button>
-        <button id="download" class="download-button" type="button" disabled>下載照片</button>
         <p class="privacy">相機畫面與人體追蹤在此裝置的瀏覽器內處理，不會上傳照片。追蹤程式與模型由本網站提供；首次開啟仍需網路載入 Three.js 與 3D 衣服。</p>
       </div>
     </section>
 
-    <footer>建議由朋友使用後鏡頭拍攝。請穿著合身上衣、面向鏡頭，並讓手臂稍微離開身體；辨識到肩膀後，3D 衣服會依身形與手臂位置調整。</footer>
+    <footer>請穿著合身上衣，由朋友使用後鏡頭拍攝。面向鏡頭並讓手臂稍微離開身體；辨識到肩膀後，3D 衣服會依身形與手臂位置調整。</footer>
   </main>
   <script>
     // 若頁面模組載入失敗，顯示可辨識的訊息，避免停留在永久載入狀態。
@@ -97,6 +91,6 @@
       }
     }
   </script>
-  <script type="module" src="app.js?v=8-self-hosted-mediapipe"></script>
+  <script type="module" src="app.js?v=9-camera-controls"></script>
 </body>
 </html>

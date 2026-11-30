@@ -35,7 +35,6 @@ const captureButton = document.querySelector('#capture');
 const retakeButton = document.querySelector('#retake');
 const downloadButton = document.querySelector('#download');
 const resetButton = document.querySelector('#reset');
-const cameraFacing = document.querySelector('#cameraFacing');
 const statusText = document.querySelector('#status');
 const scaleControl = document.querySelector('#scale');
 const xControl = document.querySelector('#offsetX');
@@ -202,7 +201,12 @@ function updateControlState() {
   const enabled = cameraReady && Boolean(poseLandmarker) && !isCaptured;
   [scaleControl, xControl, yControl, resetButton].forEach(control => { control.disabled = !enabled; });
   captureButton.disabled = !enabled || !trackedPose;
+  captureButton.hidden = !cameraReady || isCaptured;
   downloadButton.disabled = !isCaptured;
+  downloadButton.hidden = !isCaptured;
+  retakeButton.hidden = !isCaptured;
+  startButton.hidden = isCaptured;
+  stopCameraButton.hidden = !cameraReady || Boolean(poseLandmarker);
 }
 
 function videoCropForStage() {
@@ -406,6 +410,7 @@ async function stopCamera() {
   video.srcObject = null;
   cameraReady = false;
   trackedPose = null;
+  isCaptured = false;
   lastVideoTime = -1;
   lastPoseStatus = '';
   garmentAnchor.visible = false;
@@ -413,9 +418,7 @@ async function stopCamera() {
   stage.classList.remove('is-captured');
   startButton.textContent = poseLoading ? '正在結束追蹤載入…' : '啟動相機';
   startButton.disabled = !garmentReady || poseLoading;
-  stopCameraButton.hidden = true;
-  captureButton.disabled = true;
-  [scaleControl, xControl, yControl, resetButton].forEach(control => { control.disabled = true; });
+  updateControlState();
   setTrackingBadge('等待啟動相機');
 }
 
@@ -490,7 +493,7 @@ async function startCamera() {
     cameraStream = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: {
-        facingMode: { ideal: cameraFacing.value },
+        facingMode: { ideal: 'environment' },
         width: { ideal: 1280 },
         height: { ideal: 1600 }
       }
@@ -525,7 +528,7 @@ async function startCamera() {
       ? '相機權限未開啟。請在瀏覽器設定允許相機，再重新啟動。'
       : error?.name === 'NotFoundError'
         ? '找不到可用的相機。請確認裝置有相機，或改用其他手機。'
-        : `相機啟動失敗${reason ? `（${reason}）` : ''}。請檢查相機是否正被其他 App 使用，或改選前鏡頭再試。`;
+        : `相機啟動失敗${reason ? `（${reason}）` : ''}。請檢查相機是否正被其他 App 使用，並確認瀏覽器相機權限已開啟。`;
     say(message);
     setTrackingBadge('相機尚未啟動', 'warning');
   }
@@ -571,9 +574,8 @@ async function capturePhoto() {
     capturedImage.src = capturedBlobUrl;
     isCaptured = true;
     stage.classList.add('is-captured');
-    retakeButton.hidden = false;
+    updateControlState();
     say('照片已拍攝。確認效果後可下載，或重新拍攝。');
-    downloadButton.disabled = false;
   } catch (error) {
     console.error(error);
     say('照片合成失敗，請重新拍攝。');
@@ -599,12 +601,6 @@ stopCameraButton.addEventListener('click', async () => {
   say('相機已關閉。');
 });
 
-cameraFacing.addEventListener('change', async () => {
-  if (!cameraReady) return;
-  await stopCamera();
-  await startCamera();
-});
-
 for (const control of [scaleControl, xControl, yControl]) {
   control.addEventListener('input', () => {
     updateReadouts();
@@ -617,9 +613,7 @@ captureButton.addEventListener('click', capturePhoto);
 retakeButton.addEventListener('click', () => {
   isCaptured = false;
   stage.classList.remove('is-captured');
-  retakeButton.hidden = true;
-  downloadButton.disabled = true;
-  captureButton.disabled = !trackedPose;
+  updateControlState();
   say('請重新站定位，確認衣服對齊後再拍攝。');
 });
 
