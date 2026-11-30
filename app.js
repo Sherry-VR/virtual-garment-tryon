@@ -148,12 +148,31 @@ function loadGarment() {
     garmentAnchor.rotation.y = CONFIG.modelYaw;
     garmentAnchor.updateMatrixWorld(true);
 
+    // Some FBX-to-GLB exporters expose skin joints through the mesh skeleton
+    // even when their object hierarchy differs. Search both the scene and skins.
+    const boneCandidates = new Map();
+    garmentScene.traverse(object => {
+      if (object.isBone && object.name) boneCandidates.set(object.name, object);
+      if (object.isSkinnedMesh && object.skeleton) {
+        for (const bone of object.skeleton.bones) {
+          if (bone?.name) boneCandidates.set(bone.name, bone);
+        }
+      }
+    });
+    const normalizeBoneName = value => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const normalizedBoneCandidates = new Map(
+      [...boneCandidates].map(([name, bone]) => [normalizeBoneName(name), bone])
+    );
+    const missingBoneNames = [];
+
     for (const [key, name] of Object.entries(CONFIG.bones)) {
-      const bone = garmentScene.getObjectByName(name);
+      const bone = garmentScene.getObjectByName(name)
+        || boneCandidates.get(name)
+        || normalizedBoneCandidates.get(normalizeBoneName(name));
       if (bone) {
         bones[key] = bone;
         originalBoneQuaternions.set(bone, bone.quaternion.clone());
-      }
+      } else missingBoneNames.push(name);
     }
 
     garmentReady = true;
@@ -161,9 +180,15 @@ function loadGarment() {
     startButton.disabled = false;
     startButton.textContent = '啟動相機';
     updateControlState();
-    say(Object.keys(bones).length >= 4
-      ? '3D 衣服已載入。啟動相機後，請讓雙肩、手臂與腰部入鏡。'
-      : '3D 衣服已載入，但骨骼名稱與設定不完全相符；仍可試穿，請檢查 CONFIG.bones。');
+    const foundBoneCount = Object.keys(bones).length;
+    const expectedBoneCount = Object.keys(CONFIG.bones).length;
+    if (foundBoneCount === expectedBoneCount) {
+      say('3D 衣服與 8 個手臂骨骼均已載入。啟動相機後，請讓雙肩、手臂與腰部入鏡。');
+    } else {
+      const missingNames = missingBoneNames.join('、');
+      say(`3D 衣服已載入；手臂骨骼找到 ${foundBoneCount}/${expectedBoneCount} 個。未找到：${missingNames}。衣身仍可試穿，但缺少的袖子骨骼不會跟隨手臂。`);
+      console.warn('Garment arm bones not found:', { found: [...boneCandidates.keys()], missing: missingBoneNames });
+    }
     resizeScene();
   }, undefined, error => {
     loadingLabel.hidden = true;
@@ -352,19 +377,29 @@ function renderLoop() {
 
 async function createPoseLandmarker() {
   const visionVersion = '0.10.22';
-  const cdnBases = [
-    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision',
-    'https://unpkg.com/@mediapipe/tasks-vision',
-    'https://fastly.jsdelivr.net/npm/@mediapipe/tasks-vision'
+  const cdnSources = [
+    {
+      label: 'jsDelivr',
+      moduleUrl: `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${visionVersion}/vision_bundle.mjs`,
+      wasmUrl: `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${visionVersion}/wasm`
+    },
+    {
+      label: 'unpkg',
+      moduleUrl: `https://unpkg.com/@mediapipe/tasks-vision@${visionVersion}/vision_bundle.mjs`,
+      wasmUrl: `https://unpkg.com/@mediapipe/tasks-vision@${visionVersion}/wasm`
+    },
+    {
+      label: 'esm.sh',
+      moduleUrl: `https://esm.sh/@mediapipe/tasks-vision@${visionVersion}`,
+      wasmUrl: `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${visionVersion}/wasm`
+    }
   ];
   const failures = [];
 
-  for (const cdnBase of cdnBases) {
-    const packageUrl = `${cdnBase}@${visionVersion}`;
+  for (const source of cdnSources) {
     try {
-      // Each CDN's JS bundle and WASM files must come from that same CDN.
-      const vision = await import(`${packageUrl}/vision_bundle.mjs`);
-      const files = await vision.FilesetResolver.forVisionTasks(`${packageUrl}/wasm`);
+      const vision = await import(source.moduleUrl);
+      const files = await vision.FilesetResolver.forVisionTasks(source.wasmUrl);
       const options = {
         baseOptions: {
           modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
@@ -378,23 +413,23 @@ async function createPoseLandmarker() {
       };
       try {
         const tracker = await vision.PoseLandmarker.createFromOptions(files, options);
-        console.info('MediaPipe loaded from:', cdnBase);
+        console.info('MediaPipe loaded from:', source.label);
         return tracker;
       } catch (gpuError) {
         console.info('GPU pose delegate unavailable; retrying with CPU.', gpuError);
         options.baseOptions.delegate = 'CPU';
         const tracker = await vision.PoseLandmarker.createFromOptions(files, options);
-        console.info('MediaPipe loaded from:', cdnBase, 'using CPU.');
+        console.info('MediaPipe loaded from:', source.label, 'using CPU.');
         return tracker;
       }
     } catch (error) {
-      failures.push(`${cdnBase}: ${error?.message || error}`);
-      console.warn('MediaPipe CDN failed; trying the next source.', cdnBase, error);
+      failures.push(`${source.label}: ${error?.message || error}`);
+      console.warn('MediaPipe source failed; trying the next source.', source.label, error);
     }
   }
 
   const detail = failures[failures.length - 1] || '未知載入錯誤';
-  throw new Error(`MediaPipe 主要與備援 CDN 均無法載入。請確認網路未封鎖 CDN；最後錯誤：${detail}`);
+  throw new Error(`MediaPipe 的 jsDelivr、unpkg 與 esm.sh 載入來源均失敗。請切換 Wi-Fi／行動網路後重試；最後錯誤：${detail}`);
 }
 
 async function stopCamera() {
