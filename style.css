@@ -49,7 +49,7 @@ button[hidden] { display: none; }
 .status { min-height: 0; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .stage-tools { position: absolute; z-index: 5; right: 9px; bottom: 9px; left: 9px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
 .stage-tools > * { pointer-events: auto; }
-.adjustments { width: min(100%, 390px); max-height: min(42vh, 290px); overflow: auto; border: 1px solid #ffffff9c; border-radius: 13px; padding: 9px 12px; background: #fffef2ed; color: #24302d; box-shadow: 0 5px 20px #0003; backdrop-filter: blur(10px); }
+.adjustments { width: min(100%, 390px); max-height: min(42vh, 290px); overflow: auto; border: 1px solid #ffffffa8; border-radius: 13px; padding: 9px 12px; background: rgba(255, 254, 242, .52); color: #24302d; box-shadow: 0 5px 20px #0002; backdrop-filter: blur(1px); }
 .adjustments[open] { padding-bottom: 10px; }
 summary { color: var(--ink); font-size: 13px; font-weight: 700; cursor: pointer; list-style-position: inside; }
 .adjustments label { display: block; margin-top: 9px; color: #47534f; font-size: 12px; }
